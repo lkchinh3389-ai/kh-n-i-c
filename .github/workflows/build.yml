@@ -71,7 +71,7 @@ jobs:
         with:
           ndk-version: r26d
 
-      - name: Build libffmod_${{ matrix.ver }}.so (arm64-v8a)
+      - name: Configure
         run: |
           cmake -S "$NATIVE" -B build_${{ matrix.ver }} \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
@@ -79,6 +79,25 @@ jobs:
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
             -DFF_VER=${{ matrix.ver }}
+
+      # Dobby master dang lech: ProcessRuntime.cc dung .load_address nhung struct RuntimeModule da doi ten
+      - name: Va Dobby
+        run: |
+          D=build_${{ matrix.ver }}/_deps/dobby-src
+          echo "== RuntimeModule trong Dobby =="
+          grep -rn "RuntimeModule" -B1 -A6 $D --include=*.h | grep -E "typedef|base|load_address|path" | head -20
+          F=$D/source/Backend/UserMode/PlatformUtil/Linux/ProcessRuntime.cc
+          if grep -rqE "void ?\* ?base;" $D --include=*.h; then
+            sed -i 's/\.load_address/.base/g' "$F"
+            echo "Da doi .load_address -> .base"
+          elif grep -rqE "void ?\* ?load_address;" $D --include=*.h; then
+            echo "Header van dung load_address, khong can va"
+          else
+            echo "Khong xac dinh duoc ten truong trong header"
+          fi
+
+      - name: Build libffmod_${{ matrix.ver }}.so
+        run: |
           cmake --build build_${{ matrix.ver }} -j
           find build_${{ matrix.ver }} -name 'libffmod_*.so'
 
