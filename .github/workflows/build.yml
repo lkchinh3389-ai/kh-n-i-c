@@ -1,0 +1,78 @@
+name: Build FFMod
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Neu repo chi co file zip thay vi source thi tu giai nen
+      - name: Unzip neu can
+        run: |
+          if [ ! -f settings.gradle ]; then
+            Z=$(ls FFMod*.zip 2>/dev/null | sort | head -n1)
+            [ -n "$Z" ] || { echo "Khong thay settings.gradle va khong co FFMod*.zip"; exit 1; }
+            echo "Giai nen $Z"
+            unzip -q -o "$Z"
+          fi
+          ls
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.4'
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FFMod-APK
+          path: app/build/outputs/apk/debug/*.apk
+
+  native:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ver: [170, 197]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip neu can
+        run: |
+          if [ ! -d native ]; then
+            Z=$(ls FFMod*.zip 2>/dev/null | sort | head -n1)
+            [ -n "$Z" ] || { echo "Khong thay thu muc native"; exit 1; }
+            unzip -q -o "$Z"
+          fi
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+
+      - name: Build libffmod_${{ matrix.ver }}.so (arm64-v8a)
+        run: |
+          cmake -S native -B build_${{ matrix.ver }} \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFF_VER=${{ matrix.ver }}
+          cmake --build build_${{ matrix.ver }} -j
+          find build_${{ matrix.ver }} -name 'libffmod_*.so'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libffmod_${{ matrix.ver }}
+          path: build_${{ matrix.ver }}/libffmod_${{ matrix.ver }}.so
