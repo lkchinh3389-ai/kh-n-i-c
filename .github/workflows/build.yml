@@ -71,35 +71,34 @@ jobs:
         with:
           ndk-version: r26d
 
-      - name: Configure
-        run: |
-          cmake -S "$NATIVE" -B build_${{ matrix.ver }} \
-            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-24 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DFF_VER=${{ matrix.ver }}
-
-      # Dobby master dang lech: ProcessRuntime.cc dung .load_address nhung struct RuntimeModule da doi ten
-      - name: Va Dobby
-        run: |
-          D=build_${{ matrix.ver }}/_deps/dobby-src
-          echo "== RuntimeModule trong Dobby =="
-          grep -rn "RuntimeModule" -B1 -A6 $D --include=*.h | grep -E "typedef|base|load_address|path" | head -20
-          F=$D/source/Backend/UserMode/PlatformUtil/Linux/ProcessRuntime.cc
-          if grep -rqE "void ?\* ?base;" $D --include=*.h; then
-            sed -i 's/\.load_address/.base/g' "$F"
-            echo "Da doi .load_address -> .base"
-          elif grep -rqE "void ?\* ?load_address;" $D --include=*.h; then
-            echo "Header van dung load_address, khong can va"
-          else
-            echo "Khong xac dinh duoc ten truong trong header"
-          fi
-
+      # Dobby master dang hong -> thu cac ban cu theo moc ngay, lay ban dau tien build duoc
       - name: Build libffmod_${{ matrix.ver }}.so
         run: |
-          cmake --build build_${{ matrix.ver }} -j
-          find build_${{ matrix.ver }} -name 'libffmod_*.so'
+          git clone -q https://github.com/jmpews/Dobby.git dobby_src
+          B=build_${{ matrix.ver }}
+          OK=0
+          for D in 2023-09-01 2023-06-01 2023-01-01 2022-06-01 2024-03-01; do
+            C=$(git -C dobby_src rev-list -n1 --before=$D HEAD)
+            [ -n "$C" ] || continue
+            echo "=== Thu Dobby $C (truoc $D) ==="
+            git -C dobby_src checkout -q -f $C
+            rm -rf $B
+            cmake -S "$NATIVE" -B $B \
+              -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DFF_VER=${{ matrix.ver }} \
+              -DFETCHCONTENT_SOURCE_DIR_DOBBY=$PWD/dobby_src || continue
+            if cmake --build $B --target dobby_static -j; then
+              echo "Dobby $C build OK"
+              OK=1
+              break
+            fi
+          done
+          [ "$OK" = 1 ] || { echo "Khong ban Dobby nao build duoc"; exit 1; }
+          cmake --build $B -j
+          find $B -name 'libffmod_*.so'
 
       - uses: actions/upload-artifact@v4
         with:
