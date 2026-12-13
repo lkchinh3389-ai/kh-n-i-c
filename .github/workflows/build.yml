@@ -10,16 +10,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Neu repo chi co file zip thay vi source thi tu giai nen
-      - name: Unzip neu can
+      - name: Tim source (tu giai nen zip neu can)
         run: |
-          if [ ! -f settings.gradle ]; then
-            Z=$(ls FFMod*.zip 2>/dev/null | sort | head -n1)
-            [ -n "$Z" ] || { echo "Khong thay settings.gradle va khong co FFMod*.zip"; exit 1; }
+          echo "== Noi dung repo =="; find . -path ./.git -prune -o -maxdepth 3 -print | head -60
+          S=$(find . -path ./.git -prune -o -name settings.gradle -print | head -n1)
+          if [ -z "$S" ]; then
+            Z=$(find . -path ./.git -prune -o -iname '*.zip' -print | sort | head -n1)
+            [ -n "$Z" ] || { echo "Khong co settings.gradle va khong co file .zip nao trong repo"; exit 1; }
             echo "Giai nen $Z"
-            unzip -q -o "$Z"
+            mkdir -p _src && unzip -q -o "$Z" -d _src
+            S=$(find _src -name settings.gradle | head -n1)
+            [ -n "$S" ] || { echo "Zip khong chua settings.gradle"; exit 1; }
           fi
-          ls
+          echo "ROOT=$(dirname "$S")" >> $GITHUB_ENV
+          echo "Project root: $(dirname "$S")"
 
       - uses: actions/setup-java@v4
         with:
@@ -33,12 +37,13 @@ jobs:
           gradle-version: '8.4'
 
       - name: Build APK
+        working-directory: ${{ env.ROOT }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
           name: FFMod-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.ROOT }}/app/build/outputs/apk/debug/*.apk
 
   native:
     runs-on: ubuntu-latest
@@ -48,13 +53,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip neu can
+      - name: Tim thu muc native
         run: |
-          if [ ! -d native ]; then
-            Z=$(ls FFMod*.zip 2>/dev/null | sort | head -n1)
-            [ -n "$Z" ] || { echo "Khong thay thu muc native"; exit 1; }
-            unzip -q -o "$Z"
+          C=$(find . -path ./.git -prune -o -path '*/native/CMakeLists.txt' -print | head -n1)
+          if [ -z "$C" ]; then
+            Z=$(find . -path ./.git -prune -o -iname '*.zip' -print | sort | head -n1)
+            [ -n "$Z" ] || { echo "Khong co native/CMakeLists.txt va khong co file .zip nao"; exit 1; }
+            mkdir -p _src && unzip -q -o "$Z" -d _src
+            C=$(find _src -path '*/native/CMakeLists.txt' | head -n1)
+            [ -n "$C" ] || { echo "Zip khong chua native/CMakeLists.txt"; exit 1; }
           fi
+          echo "NATIVE=$(dirname "$C")" >> $GITHUB_ENV
+          echo "Native dir: $(dirname "$C")"
 
       - uses: nttld/setup-ndk@v1
         id: ndk
@@ -63,7 +73,7 @@ jobs:
 
       - name: Build libffmod_${{ matrix.ver }}.so (arm64-v8a)
         run: |
-          cmake -S native -B build_${{ matrix.ver }} \
+          cmake -S "$NATIVE" -B build_${{ matrix.ver }} \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
